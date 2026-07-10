@@ -21,6 +21,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -58,14 +59,39 @@ func (op ListOp) Run(stdout, stderr io.Writer) error {
 		return fmt.Errorf("could not list namespaces (is the cluster accessible?): %w", err)
 	}
 
+	// Best-effort lookup of clusterARNs from *Controller CRDs. Any failure
+	// yields an empty map, so we simply fall back to plain namespace names.
+	arns := queryClusterARNs(kc)
+
 	for _, c := range ns {
-		s := c
+		name := c
 		if c == curNs {
-			s = printer.ActiveItemColor.Sprint(c)
+			name = printer.ActiveItemColor.Sprint(c)
 		}
-		fmt.Fprintf(stdout, "%s\n", s)
+		fmt.Fprintf(stdout, "%s\n", formatNamespaceOption(name, arns[c]))
 	}
 	return nil
+}
+
+// formatNamespaceOption renders a selectable namespace line. When arn is
+// non-empty the clusterARN is appended as " [arn]". name may already be
+// colorized; the arn suffix is dimmed. nsFromOption is the inverse for the
+// (uncolored) selection returned by fzf.
+func formatNamespaceOption(name, arn string) string {
+	if arn == "" {
+		return name
+	}
+	return fmt.Sprintf("%s %s", name, printer.AnnotationColor.Sprintf("[%s]", arn))
+}
+
+// nsFromOption extracts the bare namespace name from an option line produced by
+// formatNamespaceOption. Namespace names cannot contain spaces, so everything
+// from the first space onward (the " [arn]" suffix) is dropped.
+func nsFromOption(option string) string {
+	if i := strings.IndexByte(option, ' '); i >= 0 {
+		return option[:i]
+	}
+	return option
 }
 
 func queryNamespaces(kc *kubeconfig.Kubeconfig) ([]string, error) {
@@ -103,6 +129,17 @@ func queryNamespaces(kc *kubeconfig.Kubeconfig) ([]string, error) {
 }
 
 func newKubernetesClientSet(kc *kubeconfig.Kubeconfig) (*kubernetes.Clientset, error) {
+	cfg, err := restConfig(kc)
+	if err != nil {
+		return nil, err
+	}
+	return kubernetes.NewForConfig(cfg)
+}
+
+// restConfig builds a *rest.Config from the given kubeconfig. It is shared by
+// the typed clientset and the dynamic/discovery clients used for clusterARN
+// lookups.
+func restConfig(kc *kubeconfig.Kubeconfig) (*rest.Config, error) {
 	var cfg *rest.Config
 	var err error
 
@@ -131,5 +168,5 @@ func newKubernetesClientSet(kc *kubeconfig.Kubeconfig) (*kubernetes.Clientset, e
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize config: %w", err)
 	}
-	return kubernetes.NewForConfig(cfg)
+	return cfg, nil
 }

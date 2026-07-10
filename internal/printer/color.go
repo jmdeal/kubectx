@@ -24,10 +24,14 @@ import (
 
 var (
 	ActiveItemColor = color.New(color.FgGreen, color.Bold)
+	// AnnotationColor is used for supplementary information shown alongside an
+	// item (e.g. the clusterARN annotation on a kubens namespace).
+	AnnotationColor = color.New(color.FgHiBlack)
 )
 
 func init() {
 	EnableOrDisableColor(ActiveItemColor)
+	EnableOrDisableColor(AnnotationColor)
 }
 
 // useColors returns true if colors are force-enabled,

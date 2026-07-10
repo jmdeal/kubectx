@@ -73,7 +73,9 @@ func (op InteractiveSwitchOp) Run(_, stderr io.Writer) error {
 	if choice == "" {
 		return errors.New("you did not choose any of the options")
 	}
-	name, err := switchNamespace(kc, choice, false)
+	// The selected line may carry a " [clusterARN]" annotation; switch on the
+	// bare namespace name.
+	name, err := switchNamespace(kc, nsFromOption(choice), false)
 	if err != nil {
 		return fmt.Errorf("failed to switch namespace: %w", err)
 	}
